@@ -5,6 +5,9 @@ set(AERO_SANITIZE "" CACHE STRING "Sanitizer set: '', 'address,undefined', or 't
 add_library(aero_flags INTERFACE)
 target_compile_options(aero_flags INTERFACE
   -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Werror
+  # Masks for S = double are plain bools combined with | and & on purpose (no branches),
+  # so clang's suggestion to use || and && does not apply.
+  $<$<CXX_COMPILER_ID:Clang>:-Wno-bitwise-instead-of-logical>
   # Determinism: no FMA contraction, no fast-math, ever.
   -ffp-contract=off -fno-math-errno -fno-fast-math)
 

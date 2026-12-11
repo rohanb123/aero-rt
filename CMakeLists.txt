@@ -18,6 +18,9 @@ target_link_libraries(aero_core INTERFACE aero_flags)
 add_library(aero_platform STATIC src/platform.cpp)
 target_link_libraries(aero_platform PUBLIC aero_core)
 
+add_executable(aero_rt src/rt_main.cpp)
+target_link_libraries(aero_rt PRIVATE aero_platform)
+
 if(AERO_BUILD_TESTS)
   enable_testing()
   include(Catch2)
