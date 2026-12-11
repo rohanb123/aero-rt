@@ -1,7 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 
-#include "aero/core/config.hpp"
+#include "aero/sim/config_load.hpp"
 #include "aero/sim/params.hpp"
 #include "aero/sim/scenario.hpp"
 
@@ -67,9 +67,13 @@ TEST_CASE("Config parsing, unknown keys and canonical hash", "[config]") {
 TEST_CASE("config/default.cfg contains only known keys and matches the built-in defaults", "[config]") {
   const auto c = Config::from_file(AERO_SOURCE_DIR "/config/default.cfg");
   const auto p = load_sim_params(c);
+  load_scenario_config(c);
+  REQUIRE(load_force_cohort(c) == -1);
   REQUIRE(c.unknown_keys().empty());
   const Config empty;
   load_sim_params(empty);
+  load_scenario_config(empty);
+  load_force_cohort(empty);
   REQUIRE(c.hash() == empty.hash());
   REQUIRE(p.ctrl.Kv_p == SimParams{}.ctrl.Kv_p);
 }

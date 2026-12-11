@@ -9,9 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <string>
 
-#include "aero/core/config.hpp"
 #include "aero/core/rng.hpp"
 #include "aero/sim/aircraft.hpp"
 
@@ -95,15 +93,6 @@ struct ScenarioConfig {
   double fault_t_min = 8, fault_t_margin = 15;  // start ~ U(8, horizon - 15)
 };
 
-inline ScenarioConfig load_scenario_config(const Config& c) {
-  ScenarioConfig s;
-  for (int i = 0; i < kNumCohorts; ++i)
-    s.cohort_p[i] = c.num(std::string("p_") + cohort_name(i), s.cohort_p[i]);
-  s.t_dh = c.num("t_dh", s.t_dh);
-  s.t_dpsi = c.num("t_dpsi", s.t_dpsi);
-  s.t_dV = c.num("t_dV", s.t_dV);
-  return s;
-}
 
 namespace scen_detail {
 

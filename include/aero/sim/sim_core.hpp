@@ -25,6 +25,11 @@
 
 namespace aero {
 
+// Stage probe that does nothing (default for tick()).
+struct NoProbe {
+  void mark(int) noexcept {}
+};
+
 inline void seed_rng_lane(NormalRng& r, int, const Xoshiro256pp& g) noexcept { r = NormalRng(g); }
 template <int W>
 inline void seed_rng_lane(LaneNormalRng<W>& r, int i, const Xoshiro256pp& g) noexcept {
@@ -45,6 +50,7 @@ struct TickOut {
   AeroAux<S> aux{};       // air data at X_k (true airspeed, alpha, beta, specific force)
   MaskOf<S> stall{};
   MaskOf<S> terminated{};
+  MaskOf<S> violation{};  // any failure condition this tick
 };
 
 template <class S>
@@ -97,52 +103,47 @@ class SimCore {
   }
 
   // ---- one tick -------------------------------------------------------------------
+  // `probe.mark(i)` is called after stage i: 0 wind, 1 plant eval, 2 sensors, 3 EKF,
+  // 4 controller (command ready), 5 actuators + RK4 + outputs. The Mode 1 loop uses it for
+  // per-stage latency; NoProbe compiles away.
   void tick(long k) noexcept {
+    NoProbe np;
+    tick(k, np);
+  }
+
+  template <class Probe>
+  void tick(long k, Probe& probe) noexcept {
     const SimParams& p = P_;
     const Schedule& sch = p.sched;
     const MaskOf<S> was_term = met_.terminated;
     // 1. wind
     const WindInput<S> W = wind_.step(k, sch.dt, rng_turb_);
+    probe.mark(0);
     // 2. plant derivative at X_k with A_k
     const ActuatorMods<S> mods = faults_.actuator_mods(p.act, k);
     const Surfaces<S> u{actuator_applied(act_, mods, kDe), actuator_applied(act_, mods, kDa),
                         actuator_applied(act_, mods, kDr), actuator_applied(act_, mods, kDt)};
     AeroAux<S> aux;
     const PlantDeriv<S> k1 = plant_eval(p.plant, x_, u, W, &aux);
+    probe.mark(1);
     // 3. sensors
     const SensorSample<S> z = sensors_sample(p.sens, sch, sens_, faults_, x_, aux, k, rng_sens_);
+    probe.mark(2);
     // 4. estimator
-    EkfState<S> e_prev = ekf_;
-    ekf_propagate(p.sens, p.ekf, ekf_, z.accel, z.gyro, sch.dt);
-    ekf_update_all(p.sens, p.ekf, ekf_, z, UpdateCtx{k, sch.dt}, sch.gps_due(k), sch.baro_due(k),
-                   sch.airspeed_due(k), sch.compass_due(k));
+    const EkfState<S> e_prev = ekf_;
+    estimate(k, z);
+    probe.mark(3);
     // 5. controller (estimates only)
-    const S t(static_cast<double>(k) * sch.dt);
-    CtrlInput<S> ci;
-    ci.h = -ekf_.p[2];
-    ci.vs = -ekf_.v[2];
-    ci.Va = norm(vec3<S>(ekf_.v[0] - ekf_.wn, ekf_.v[1] - ekf_.we, ekf_.v[2]));
-    ci.att = euler(ekf_.q);
-    ci.rates = z.gyro - ekf_.bg;
-    ci.h_cmd = S(p.h0) + select(t >= S(scfg_.t_dh), dh_, S(0.0));
-    ci.psi_cmd = wrap_pi(psi0_ + select(t >= S(scfg_.t_dpsi), dpsi_, S(0.0)));
-    ci.V_cmd = S(p.V0) + select(t >= S(scfg_.t_dV), dV_, S(0.0));
-    CtrlState<S> c_prev = ctrl_;
-    ctrl_step(p.ctrl, sch, p.V0, ctrl_, ci, k);
+    const CtrlState<S> c_prev = ctrl_;
+    control(k, z);
+    probe.mark(4);
     // 6. actuators
     ActuatorState<S> a_next = actuator_step(p.act, act_, ctrl_.cmd, mods);
     // 7. plant
     PlantState<S> x_next = plant_rk4(p.plant, x_, u, W, k1, sch.dt);
 
-    // 8. outputs and metrics (truth at the start of the tick).
+    // 8. metrics (truth at the start of the tick), then outputs.
     out_.sens = z;
-    ekf_output18(ekf_, out_.ekf18);
-    for (int i = 0; i < kNx; ++i) out_.P_diag[i] = ekf_.P(i, i);
-    for (int s = 0; s < kNumSensors; ++s) {
-      out_.nis[s] = ekf_.nis[s];
-      out_.gated[s] = ekf_.gated[s];
-    }
-    for (int c = 0; c < 4; ++c) out_.cmd[c] = ctrl_.cmd[c];
     out_.act[0] = u.de;
     out_.act[1] = u.da;
     out_.act[2] = u.dr;
@@ -153,6 +154,7 @@ class SimCore {
     MetricsInput<S> mi{&x_, &aux, &ekf_, ctrl_.h_ref, ctrl_.psi_ref, ctrl_.V_ref};
     metrics_update(lim_, sch.dt, met_, mi, k, k % sch.nees_div == 0);
     out_.terminated = met_.terminated;
+    out_.violation = met_.violation;
 
     // Freeze lanes that were already terminated before this tick.
     if (any(was_term)) {
@@ -162,8 +164,26 @@ class SimCore {
       freeze_ekf(was_term, e_prev, ekf_);
       freeze_ctrl(was_term, c_prev, ctrl_);
     }
+    fill_est_out();
     x_ = x_next;
     act_ = a_next;
+    probe.mark(5);
+  }
+
+  // Replay of steps 4 and 5 only, from a logged sensor sample. `was_term` is the
+  // terminated flag logged on the previous tick. Produces the same estimator and
+  // command outputs as tick() given the same sensor stream.
+  void resim_tick(long k, const SensorSample<S>& z, const MaskOf<S>& was_term) noexcept {
+    const EkfState<S> e_prev = ekf_;
+    estimate(k, z);
+    const CtrlState<S> c_prev = ctrl_;
+    control(k, z);
+    if (any(was_term)) {
+      freeze_ekf(was_term, e_prev, ekf_);
+      freeze_ctrl(was_term, c_prev, ctrl_);
+    }
+    out_.sens = z;
+    fill_est_out();
   }
 
   // ---- accessors ------------------------------------------------------------------
@@ -180,6 +200,41 @@ class SimCore {
   NormalRngOf<S>& rng_turb() noexcept { return rng_turb_; }
 
  private:
+  void estimate(long k, const SensorSample<S>& z) noexcept {
+    const SimParams& p = P_;
+    const Schedule& sch = p.sched;
+    ekf_propagate(p.sens, p.ekf, ekf_, z.accel, z.gyro, sch.dt);
+    ekf_update_all(p.sens, p.ekf, ekf_, z, UpdateCtx{k, sch.dt}, sch.gps_due(k), sch.baro_due(k),
+                   sch.airspeed_due(k), sch.compass_due(k));
+  }
+
+  void control(long k, const SensorSample<S>& z) noexcept {
+    const SimParams& p = P_;
+    const Schedule& sch = p.sched;
+    const S t(static_cast<double>(k) * sch.dt);
+    CtrlInput<S> ci;
+    ci.h = -ekf_.p[2];
+    ci.vs = -ekf_.v[2];
+    ci.Va = norm(vec3<S>(ekf_.v[0] - ekf_.wn, ekf_.v[1] - ekf_.we, ekf_.v[2]));
+    ci.att = euler(ekf_.q);
+    ci.rates = z.gyro - ekf_.bg;
+    ci.h_cmd = S(p.h0) + select(t >= S(scfg_.t_dh), dh_, S(0.0));
+    ci.psi_cmd = wrap_pi(psi0_ + select(t >= S(scfg_.t_dpsi), dpsi_, S(0.0)));
+    ci.V_cmd = S(p.V0) + select(t >= S(scfg_.t_dV), dV_, S(0.0));
+    ctrl_step(p.ctrl, sch, p.V0, ctrl_, ci, k);
+  }
+
+  // Estimator and command outputs, after any freeze.
+  void fill_est_out() noexcept {
+    ekf_output18(ekf_, out_.ekf18);
+    for (int i = 0; i < kNx; ++i) out_.P_diag[i] = ekf_.P(i, i);
+    for (int s = 0; s < kNumSensors; ++s) {
+      out_.nis[s] = ekf_.nis[s];
+      out_.gated[s] = ekf_.gated[s];
+    }
+    for (int c = 0; c < 4; ++c) out_.cmd[c] = ctrl_.cmd[c];
+  }
+
   static void freeze_ekf(const MaskOf<S>& m, const EkfState<S>& old, EkfState<S>& e) noexcept {
     e.p = select_mat(m, old.p, e.p);
     e.v = select_mat(m, old.v, e.v);

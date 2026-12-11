@@ -28,6 +28,7 @@ template <class S>
 struct Metrics {
   MaskOf<S> fail[kNumFail]{};
   MaskOf<S> terminated{};
+  MaskOf<S> violation{};  // any failure condition held on the latest tick (telemetry)
   S t_first_violation{};  // s, NaN if none (set at finalize)
   S stall_time{};
   // Tracking (truth minus reference).
@@ -141,6 +142,7 @@ inline MaskOf<S> metrics_update(const FailLimits& L, double dt, Metrics<S>& m, c
     any_fail = any_fail | f[i];
   }
   const MaskOf<S> newly = live & any_fail;
+  m.violation = any_fail;
   m.t_first_violation = select(newly, t, m.t_first_violation);
   m.terminated = m.terminated | newly;
   m.ticks_run = select(live, m.ticks_run + S(1.0), m.ticks_run);

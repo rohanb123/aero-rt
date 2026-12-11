@@ -1,5 +1,6 @@
 option(AERO_NATIVE "Compile with -march=native (bench preset)" OFF)
 option(AERO_BUILD_TESTS "Build aero_tests" ON)
+option(AERO_ALLOC_HOOK "Count heap allocations on armed threads (tests, aero_rt)" ON)
 set(AERO_SANITIZE "" CACHE STRING "Sanitizer set: '', 'address,undefined', or 'thread'")
 
 add_library(aero_flags INTERFACE)

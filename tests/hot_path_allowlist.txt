@@ -1,0 +1,3 @@
+# Setup-only headers (may allocate; never included by the hot loop)
+aero/core/config.hpp
+aero/sim/config_load.hpp
