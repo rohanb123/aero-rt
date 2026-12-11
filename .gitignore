@@ -1,0 +1,10 @@
+build*/
+bench/raw/
+*.alog
+!tests/golden/*.alog
+.venv/
+__pycache__/
+.DS_Store
+
+# Private design spec, kept out of the repository
+TRD.md
