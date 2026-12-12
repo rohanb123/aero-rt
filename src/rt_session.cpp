@@ -96,7 +96,7 @@ struct PlatformFacts {
   double resolution_ns = 0;
 };
 
-std::string platform_json(const PlatformFacts& pf) {
+std::string platform_json_impl(const PlatformFacts& pf) {
   std::string os = "unknown", kernel, arch;
 #if defined(__unix__) || defined(__APPLE__)
   utsname u{};
@@ -180,6 +180,18 @@ void run_with_ring(const SessionOptions& o, SimCore<double>& core, const SimSetu
 
 }  // namespace
 
+std::string platform_json(int pinned_cpu, bool fifo, bool mlock, bool ftz) {
+  PlatformFacts pf;
+  pf.pinned_cpu = pinned_cpu;
+  pf.fifo = fifo;
+  pf.mlock = mlock;
+  pf.ftz = ftz;
+  const platform::FastClock clk = platform::FastClock::calibrate(3, 20);
+  pf.timer_overhead_ns = platform::timer_overhead_ns(clk);
+  pf.resolution_ns = clk.ns_per_tick;
+  return platform_json_impl(pf);
+}
+
 int run_session(const SessionOptions& o, SessionResult& r, std::FILE* out) {
   // 1. Config and scenario.
   Config cfg = o.config_path.empty() ? Config{} : Config::from_file(o.config_path);
@@ -241,7 +253,7 @@ int run_session(const SessionOptions& o, SessionResult& r, std::FILE* out) {
     run_with_ring<TelemetryRing>(o, *core, s, hdr, clk, lo, r, pf.mlock);
   r.clock_drift_ppm = clk.drift_ppm();
   r.scenario = metrics_result(core->metrics(), 0);
-  r.platform_json = platform_json(pf);
+  r.platform_json = platform_json_impl(pf);
 
   const RtLoopStats& L = *r.loop;
   r.exit_code = 0;

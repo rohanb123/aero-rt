@@ -99,10 +99,10 @@ inline MaskOf<S> metrics_update(const FailLimits& L, double dt, Metrics<S>& m, c
   upd_max(m.max_att_err, ae);
 
   if (nees_due) {
-    Mat<S, 9, 9> P9;
+    Mat<S, 9, 9> P9{};
     for (int i = 0; i < 9; ++i)
       for (int j = 0; j < 9; ++j) P9(i, j) = e.P(i, j);
-    Vec<S, 9> err;
+    Vec<S, 9> err{};
     for (int i = 0; i < 3; ++i) {
       err[i] = dp[i];
       err[3 + i] = dv[i];

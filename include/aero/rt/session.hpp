@@ -59,6 +59,9 @@ struct SessionResult {
 // Throws std::exception on configuration or setup errors.
 int run_session(const SessionOptions& o, SessionResult& r, std::FILE* out = stdout);
 
+// Platform block (OS, CPU, governor, virtualization, compiler, flags...) for result JSON.
+std::string platform_json(int pinned_cpu = -1, bool fifo = false, bool mlock = false, bool ftz = false);
+
 // Build identifier written into log headers: git short hash + compiler id.
 const char* build_id() noexcept;
 

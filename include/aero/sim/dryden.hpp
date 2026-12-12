@@ -54,7 +54,7 @@ struct DrydenShape {
   double g1 = 0;                    // 1 / sqrt(c^T Pinf c): output gain per unit sigma
 
   static Mat<double, 2, 2> chol2(const Mat<double, 2, 2>& A) {
-    Mat<double, 2, 2> L;
+    Mat<double, 2, 2> L{};
     L(0, 0) = std::sqrt(A(0, 0));
     L(1, 0) = A(1, 0) / L(0, 0);
     L(1, 1) = std::sqrt(A(1, 1) - L(1, 0) * L(1, 0));
@@ -68,15 +68,15 @@ struct DrydenShape {
     s.a_u = std::exp(-s.d);
     s.b_u = std::sqrt(1.0 - s.a_u * s.a_u);
     // Continuous system: y1' = (-y1 + wn)/tau, y2' = (-y2 + y1)/tau.
-    Mat<double, 2, 2> A;
+    Mat<double, 2, 2> A{};
     A(0, 0) = -1.0 / s.tau;
     A(1, 0) = 1.0 / s.tau;
     A(1, 1) = -1.0 / s.tau;
-    Mat<double, 2, 1> B;
+    Mat<double, 2, 1> B{};
     B(0, 0) = 1.0 / s.tau;
     // Van Loan: exp([[-A, B B^T], [0, A^T]] dt) = [[., E12], [0, E22]];
     // Phi = E22^T, Qd = Phi * E12.
-    Mat<double, 4, 4> M;
+    Mat<double, 4, 4> M{};
     const auto BBt = B * transpose(B);
     for (int i = 0; i < 2; ++i)
       for (int j = 0; j < 2; ++j) {

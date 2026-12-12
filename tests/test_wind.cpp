@@ -26,7 +26,7 @@ TEST_CASE("Van Loan Qd matches a brute-force Simpson integral", "[wind]") {
   auto integrand = [&](double u) {
     const double e = std::exp(-u / tau);
     const double g0 = e / tau, g1 = e * u / (tau * tau);
-    Mat<double, 2, 2> m;
+    Mat<double, 2, 2> m{};
     m(0, 0) = g0 * g0;
     m(0, 1) = m(1, 0) = g0 * g1;
     m(1, 1) = g1 * g1;

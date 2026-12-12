@@ -7,8 +7,8 @@
 using namespace aero;
 
 TEST_CASE("Mat multiply, transpose, add against hand-computed values", "[math]") {
-  Mat<double, 2, 3> A;
-  Mat<double, 3, 2> B;
+  Mat<double, 2, 3> A{};
+  Mat<double, 3, 2> B{};
   const double a[] = {1, 2, 3, 4, 5, 6};
   const double b[] = {7, 8, 9, 10, 11, 12};
   for (int i = 0; i < 6; ++i) {
@@ -49,11 +49,11 @@ template <int M>
 static void check_chol(std::mt19937_64& rng) {
   std::uniform_real_distribution<double> d(-1, 1);
   for (int rep = 0; rep < 50; ++rep) {
-    Mat<double, M, M> G;
+    Mat<double, M, M> G{};
     for (auto& v : G.a) v = d(rng);
     Mat<double, M, M> A = G * transpose(G);
     for (int i = 0; i < M; ++i) A(i, i) += 0.5;  // SPD
-    Vec<double, M> b;
+    Vec<double, M> b{};
     for (int i = 0; i < M; ++i) b[i] = d(rng);
     bool ok = false;
     const auto x = chol_solve(A, b, ok);
@@ -79,7 +79,7 @@ TEST_CASE("chol_solve detects non-positive pivots per lane (mask, not UB)", "[ma
   Mat<Pack<4>, 3, 3> A = Mat<Pack<4>, 3, 3>::identity();
   A(1, 1).v[2] = -1.0;  // lane 2 not PD
   A(0, 0).v[3] = 0.0;   // lane 3 singular
-  Vec<Pack<4>, 3> b;
+  Vec<Pack<4>, 3> b{};
   b[0] = Pack<4>(1.0);
   b[1] = Pack<4>(2.0);
   b[2] = Pack<4>(3.0);

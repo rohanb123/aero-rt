@@ -84,7 +84,7 @@ class SimCore {
     x_ = PlantState<S>{};
     x_.p = vec3<S>(S(0.0), S(0.0), S(-p.h0));
     for (int i = 0; i < 3; ++i) x_.vb[i] = S(trim_.state.vb[i]) + rng_init_.normal();
-    Vec3<S> dth;
+    Vec3<S> dth{};
     for (int i = 0; i < 3; ++i) dth[i] = S(kPi / 180.0) * rng_init_.normal();
     x_.q = normalize(quat_from_euler<S>(S(0.0), S(trim_.alpha), psi0_) * qexp(dth));
     x_.om = Vec3<S>{};
@@ -130,7 +130,8 @@ class SimCore {
     const SensorSample<S> z = sensors_sample(p.sens, sch, sens_, faults_, x_, aux, k, rng_sens_);
     probe.mark(2);
     // 4. estimator
-    const EkfState<S> e_prev = ekf_;
+    const bool any_term = any(was_term);
+    if (any_term) e_prev_ = ekf_;  // 9 KB at W = 4: copy only when a lane must be frozen
     estimate(k, z);
     probe.mark(3);
     // 5. controller (estimates only)
@@ -157,11 +158,11 @@ class SimCore {
     out_.violation = met_.violation;
 
     // Freeze lanes that were already terminated before this tick.
-    if (any(was_term)) {
+    if (any_term) {
       x_next = PlantState<S>{select_mat(was_term, x_.p, x_next.p), select_mat(was_term, x_.vb, x_next.vb),
                              select_quat(was_term, x_.q, x_next.q), select_mat(was_term, x_.om, x_next.om)};
       for (int c = 0; c < 4; ++c) a_next.x[c] = select(was_term, act_.x[c], a_next.x[c]);
-      freeze_ekf(was_term, e_prev, ekf_);
+      freeze_ekf(was_term, e_prev_, ekf_);
       freeze_ctrl(was_term, c_prev, ctrl_);
     }
     fill_est_out();
@@ -174,12 +175,13 @@ class SimCore {
   // terminated flag logged on the previous tick. Produces the same estimator and
   // command outputs as tick() given the same sensor stream.
   void resim_tick(long k, const SensorSample<S>& z, const MaskOf<S>& was_term) noexcept {
-    const EkfState<S> e_prev = ekf_;
+    const bool any_term = any(was_term);
+    if (any_term) e_prev_ = ekf_;  // 9 KB at W = 4: copy only when a lane must be frozen
     estimate(k, z);
     const CtrlState<S> c_prev = ctrl_;
     control(k, z);
-    if (any(was_term)) {
-      freeze_ekf(was_term, e_prev, ekf_);
+    if (any_term) {
+      freeze_ekf(was_term, e_prev_, ekf_);
       freeze_ctrl(was_term, c_prev, ctrl_);
     }
     out_.sens = z;
@@ -243,7 +245,7 @@ class SimCore {
     e.ba = select_mat(m, old.ba, e.ba);
     e.wn = select(m, old.wn, e.wn);
     e.we = select(m, old.we, e.we);
-    e.P = select_mat(m, old.P, e.P);
+    select_into(m, old.P, e.P);
   }
   static void freeze_ctrl(const MaskOf<S>& m, const CtrlState<S>& old, CtrlState<S>& c) noexcept {
     c.h_ref = select(m, old.h_ref, c.h_ref);
@@ -270,6 +272,7 @@ class SimCore {
   PlantState<S> x_{};
   ActuatorState<S> act_{};
   EkfState<S> ekf_{};
+  EkfState<S> e_prev_{};  // scratch for freezing terminated lanes
   CtrlState<S> ctrl_{};
   SensorState<S> sens_{};
   Metrics<S> met_{};

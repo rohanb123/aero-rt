@@ -61,6 +61,13 @@ target_link_libraries(aero_rt PRIVATE aero_session ${AERO_ALLOC_OBJ})
 add_executable(aero_replay src/replay_main.cpp)
 target_link_libraries(aero_replay PRIVATE aero_core)
 
+# Monte Carlo: lane engine, naive baseline, statistics and CLI.
+add_library(aero_mc_lib STATIC src/mc_cli.cpp src/naive_engine.cpp)
+target_link_libraries(aero_mc_lib PUBLIC aero_session)
+
+add_executable(aero_mc src/mc_main.cpp)
+target_link_libraries(aero_mc PRIVATE aero_mc_lib aero_alloc_stub)
+
 if(AERO_BUILD_TESTS)
   enable_testing()
   include(Catch2)

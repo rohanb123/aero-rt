@@ -2,9 +2,9 @@ add_executable(aero_tests
   test_simd.cpp test_math.cpp test_quat.cpp test_rng.cpp test_crc_hash.cpp
   test_plant.cpp test_actuators.cpp
   test_wind.cpp test_sensors.cpp test_ekf.cpp test_controller.cpp test_closed_loop.cpp test_scenario.cpp
-  test_ring.cpp test_lathist.cpp test_alloc.cpp test_log.cpp test_udp.cpp test_golden.cpp test_hot_headers.cpp)
+  test_ring.cpp test_lathist.cpp test_alloc.cpp test_log.cpp test_udp.cpp test_golden.cpp test_hot_headers.cpp test_mc.cpp)
 # Tests always link the counting allocation hook (the zero-allocation gate needs it).
-target_link_libraries(aero_tests PRIVATE aero_core aero_platform aero_session aero_alloc_hook
+target_link_libraries(aero_tests PRIVATE aero_core aero_platform aero_mc_lib aero_session aero_alloc_hook
                                          Catch2::Catch2WithMain)
 target_compile_definitions(aero_tests PRIVATE AERO_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 # Catch2 tags become CTest labels, so `ctest -LE slow` skips tests tagged [slow].

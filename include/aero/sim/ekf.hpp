@@ -57,10 +57,14 @@ inline void set_block3(Cov<S>& A, int r, int c, const Mat3<S>& B) noexcept {
 
 // Y = A X for the block-sparse error-state A (already scaled by dt):
 //   A[DP,DV] = I dt, A[DV,DTH] = Ma, A[DV,DBA] = Mb, A[DTH,DTH] = Mc, A[DTH,DBG] = -I dt.
+// Only rows DP..DTH (0-8) of A X are nonzero, so the result is the 9 x 17 top block.
+// `X(r, j)` is any accessor for the 17 x 17 operand.
 template <class S>
-inline Cov<S> apply_A(const Cov<S>& X, const S& dt, const Mat3<S>& Ma, const Mat3<S>& Mb,
-                      const Mat3<S>& Mc) noexcept {
-  Cov<S> Y{};
+using Top9 = Mat<S, 9, kNx>;
+template <class S, class XFn>
+inline Top9<S> apply_A(const XFn& X, const S& dt, const Mat3<S>& Ma, const Mat3<S>& Mb,
+                       const Mat3<S>& Mc) noexcept {
+  Top9<S> Y;
   for (int j = 0; j < kNx; ++j) {
     for (int i = 0; i < 3; ++i) {
       Y(DP + i, j) = X(DV + i, j) * dt;
@@ -137,15 +141,21 @@ inline void ekf_propagate(const SensorParams& sp, const EkfParams& ep, EkfState<
     symmetrize(Pn);  // F P F^T is symmetric only up to rounding
     e.P = Pn;
   } else {
-    // P' = P + A P + (A P)^T + A (A P)^T + Q   (= (I + A) P (I + A)^T + Q for symmetric P)
-    const Cov<S> B = ekf_detail::apply_A(e.P, dt, Ma, Mb, Mc);
-    const Cov<S> C = ekf_detail::apply_A(transpose(B), dt, Ma, Mb, Mc);
-    Cov<S> Pn;
+    // P' = P + A P + (A P)^T + A (A P)^T + Q   (= (I + A) P (I + A)^T + Q for symmetric P).
+    // B = A P and C = A B^T are zero below row 9; those entries are the literal +0.0 the
+    // full 17 x 17 form adds, so the result is bit-identical to it. Updated in place.
+    const ekf_detail::Top9<S> B = ekf_detail::apply_A([&](int r, int c) { return e.P(r, c); }, dt, Ma, Mb, Mc);
+    const ekf_detail::Top9<S> C =
+        ekf_detail::apply_A([&](int r, int c) { return c < 9 ? B(c, r) : S(0.0); }, dt, Ma, Mb, Mc);
     for (int i = 0; i < kNx; ++i)
-      for (int j = 0; j < kNx; ++j) Pn(i, j) = ((e.P(i, j) + B(i, j)) + B(j, i)) + C(i, j);
-    for (int i = 0; i < kNx; ++i) Pn(i, i) = Pn(i, i) + qd[i];
-    symmetrize(Pn);  // F P F^T is symmetric only up to rounding
-    e.P = Pn;
+      for (int j = 0; j < kNx; ++j) {
+        const S bij = i < 9 ? B(i, j) : S(0.0);
+        const S bji = j < 9 ? B(j, i) : S(0.0);
+        const S cij = i < 9 ? C(i, j) : S(0.0);
+        e.P(i, j) = ((e.P(i, j) + bij) + bji) + cij;
+      }
+    for (int i = 0; i < kNx; ++i) e.P(i, i) = e.P(i, i) + qd[i];
+    symmetrize(e.P);  // F P F^T is symmetric only up to rounding
   }
 }
 
@@ -170,15 +180,19 @@ inline MaskOf<S> ekf_update(const EkfParams& ep, EkfState<S>& e, int sensor, con
   const MaskOf<S> force =
       mask_all<S>(ep.recover) & valid & streak &
       ((K_ - e.rej_start[sensor]) * S(ctx.dt) >= S(ep.recover_timeout_s));
-  Cov<S> P = e.P;
-  if (ep.recover && any(force)) {
+  // P is e.P unless recovery inflates it (copy only then).
+  Cov<S> Pf;
+  const bool inflate = ep.recover && any(force);
+  if (inflate) {
+    Pf = e.P;
     for (int a = 0; a < kNx; ++a)
       for (int b = 0; b < kNx; ++b) {
         S add(0.0);
         for (int m = 0; m < M; ++m) add = add + H(m, a) * (y[m] * y[m]) * H(m, b);
-        P(a, b) = P(a, b) + select(force, add, S(0.0));
+        Pf(a, b) = Pf(a, b) + select(force, add, S(0.0));
       }
   }
+  const Cov<S>& P = inflate ? Pf : e.P;
 
   const Mat<S, kNx, M> PHt = P * transpose(H);
   Mat<S, M, M> Sm = H * PHt;
@@ -202,24 +216,41 @@ inline MaskOf<S> ekf_update(const EkfParams& ep, EkfState<S>& e, int sensor, con
   Vec<S, kNx> dx = K * y;
   // Joseph form: P' = (I - K H) P (I - K H)^T + K R K^T, computed as
   //   A = P - K (H P);  P' = A - (A H^T) K^T + K R K^T.
+  // Written out elementwise into one buffer, in the same operation order as
+  //   A = P - K * HP;  Pn = (A - AHt * K^T) + KR * K^T   (plain i-j-k products).
   const Mat<S, M, kNx> HP = H * P;
-  const Cov<S> A = P - K * HP;
-  const Mat<S, kNx, M> AHt = A * transpose(H);
+  Cov<S> Pn;
+  for (int a = 0; a < kNx; ++a)
+    for (int b = 0; b < kNx; ++b) {
+      S acc = K(a, 0) * HP(0, b);
+      for (int m = 1; m < M; ++m) acc = acc + K(a, m) * HP(m, b);
+      Pn(a, b) = P(a, b) - acc;
+    }
+  const Mat<S, kNx, M> AHt = Pn * transpose(H);
   const Mat<S, kNx, M> KR = K * Rm;
-  Cov<S> Pn = A - AHt * transpose(K) + KR * transpose(K);
+  for (int a = 0; a < kNx; ++a)
+    for (int b = 0; b < kNx; ++b) {
+      S x = AHt(a, 0) * K(b, 0);
+      S z = KR(a, 0) * K(b, 0);
+      for (int m = 1; m < M; ++m) {
+        x = x + AHt(a, m) * K(b, m);
+        z = z + KR(a, m) * K(b, m);
+      }
+      Pn(a, b) = (Pn(a, b) - x) + z;
+    }
 
-  // Inject into the nominal state.
+  // Inject into the nominal state (committed per lane below).
   const Vec3<S> dth = vec3<S>(dx[DTH], dx[DTH + 1], dx[DTH + 2]);
-  EkfState<S> n = e;
+  Vec3<S> np, nv, nbg, nba;
   for (int i = 0; i < 3; ++i) {
-    n.p[i] = e.p[i] + dx[DP + i];
-    n.v[i] = e.v[i] + dx[DV + i];
-    n.bg[i] = e.bg[i] + dx[DBG + i];
-    n.ba[i] = e.ba[i] + dx[DBA + i];
+    np[i] = e.p[i] + dx[DP + i];
+    nv[i] = e.v[i] + dx[DV + i];
+    nbg[i] = e.bg[i] + dx[DBG + i];
+    nba[i] = e.ba[i] + dx[DBA + i];
   }
-  n.wn = e.wn + dx[DW];
-  n.we = e.we + dx[DW + 1];
-  n.q = normalize(e.q * qexp(dth));
+  const S nwn = e.wn + dx[DW];
+  const S nwe = e.we + dx[DW + 1];
+  const Quat<S> nq = normalize(e.q * qexp(dth));
 
   // ESKF reset: P <- G P G^T with G = I - [0.5 dtheta]x on the attitude block.
   const Mat3<S> G = Mat3<S>::identity() - skew(dth * S(0.5));
@@ -237,14 +268,14 @@ inline MaskOf<S> ekf_update(const EkfParams& ep, EkfState<S>& e, int sensor, con
   for (int i = 0; i < kNx; ++i) Pn(i, i) = vmax(Pn(i, i), S(1e-14));
 
   // Commit accepted lanes only.
-  e.p = select_mat(accept, n.p, e.p);
-  e.v = select_mat(accept, n.v, e.v);
-  e.bg = select_mat(accept, n.bg, e.bg);
-  e.ba = select_mat(accept, n.ba, e.ba);
-  e.wn = select(accept, n.wn, e.wn);
-  e.we = select(accept, n.we, e.we);
-  e.q = select_quat(accept, n.q, e.q);
-  e.P = select_mat(accept, Pn, e.P);
+  e.p = select_mat(accept, np, e.p);
+  e.v = select_mat(accept, nv, e.v);
+  e.bg = select_mat(accept, nbg, e.bg);
+  e.ba = select_mat(accept, nba, e.ba);
+  e.wn = select(accept, nwn, e.wn);
+  e.we = select(accept, nwe, e.we);
+  e.q = select_quat(accept, nq, e.q);
+  select_into(accept, Pn, e.P);
   return accept;
 }
 
@@ -277,11 +308,11 @@ inline void ekf_update_all(const SensorParams& sp, const EkfParams& ep, EkfState
     }
   }
   if (baro_due) {
-    Vec<S, 1> y;
+    Vec<S, 1> y{};
     y[0] = z.baro - (-e.p[2]);
     Mat<S, 1, kNx> H{};
     H(0, DP + 2) = S(-1.0);
-    Mat<S, 1, 1> R;
+    Mat<S, 1, 1> R{};
     R(0, 0) = S(sp.sigma_h * sp.sigma_h);
     ekf_update<S, 1>(ep, e, kSensBaro, y, H, R, z.baro_valid, ctx);
   }
@@ -290,13 +321,13 @@ inline void ekf_update_all(const SensorParams& sp, const EkfParams& ep, EkfState
     const S nr = norm(vr);
     const MaskOf<S> ok = nr >= S(1.0);
     const S nd = select(ok, nr, S(1.0));
-    Vec<S, 1> y;
+    Vec<S, 1> y{};
     y[0] = z.airspeed - nr;
     Mat<S, 1, kNx> H{};
     for (int i = 0; i < 3; ++i) H(0, DV + i) = vr[i] / nd;
     H(0, DW) = -vr[0] / nd;
     H(0, DW + 1) = -vr[1] / nd;
-    Mat<S, 1, 1> R;
+    Mat<S, 1, 1> R{};
     const double st = 0.5 * ep.sigma_turb_assumed;
     R(0, 0) = S(sp.sigma_V * sp.sigma_V + st * st);
     ekf_update<S, 1>(ep, e, kSensAirspeed, y, H, R, z.airspeed_valid & ok, ctx);
@@ -306,12 +337,12 @@ inline void ekf_update_all(const SensorParams& sp, const EkfParams& ep, EkfState
     const S ct = vcos(eu.theta);
     const MaskOf<S> ok = vabs(eu.theta) < S(ep.compass_max_theta);
     const S cts = select(ok, ct, S(1.0));
-    Vec<S, 1> y;
+    Vec<S, 1> y{};
     y[0] = wrap_pi(z.compass - eu.psi);
     Mat<S, 1, kNx> H{};
     H(0, DTH + 1) = vsin(eu.phi) / cts;
     H(0, DTH + 2) = vcos(eu.phi) / cts;
-    Mat<S, 1, 1> R;
+    Mat<S, 1, 1> R{};
     R(0, 0) = S(sp.sigma_psi * sp.sigma_psi);
     ekf_update<S, 1>(ep, e, kSensCompass, y, H, R, z.compass_valid & ok, ctx);
   }
@@ -325,7 +356,7 @@ inline void ekf_init(const SensorParams& sp, const EkfParams& ep, EkfState<S>& e
   const Vec3<S> v_ned = dcm(truth.q) * truth.vb;
   for (int i = 0; i < 3; ++i) e.p[i] = truth.p[i] + S(ep.init_pos) * rng.normal();
   for (int i = 0; i < 3; ++i) e.v[i] = v_ned[i] + S(ep.init_vel) * rng.normal();
-  Vec3<S> dth0;
+  Vec3<S> dth0{};
   for (int i = 0; i < 3; ++i) dth0[i] = S(ep.init_att) * rng.normal();
   e.q = normalize(truth.q * qexp(-dth0));  // q_true = q_hat (x) Exp(dth0)
   e.bg = Vec3<S>{};

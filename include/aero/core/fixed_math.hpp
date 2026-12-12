@@ -12,7 +12,7 @@ struct Mat {
   static_assert(R >= 1 && C >= 1);
   static constexpr int rows = R;
   static constexpr int cols = C;
-  S a[R * C]{};
+  S a[R * C];  // uninitialized by default; write `Mat m{}` for zeros (hot-path temporaries)
 
   constexpr S& operator()(int i, int j) noexcept { return a[i * C + j]; }
   constexpr const S& operator()(int i, int j) const noexcept { return a[i * C + j]; }
@@ -141,7 +141,7 @@ inline S norm(const Vec3<S>& x) noexcept {
 }
 template <class S>
 constexpr Mat3<S> skew(const Vec3<S>& w) noexcept {
-  Mat3<S> m;
+  Mat3<S> m{};
   m(0, 1) = -w[2];
   m(0, 2) = w[1];
   m(1, 0) = w[2];
@@ -304,6 +304,11 @@ inline Mat<S, R, C> select_mat(const MaskOf<S>& m, const Mat<S, R, C>& a, const 
   Mat<S, R, C> r;
   for (int i = 0; i < R * C; ++i) r.a[i] = select(m, a.a[i], b.a[i]);
   return r;
+}
+// dst = select(m, src, dst), in place.
+template <class S, int R, int C>
+inline void select_into(const MaskOf<S>& m, const Mat<S, R, C>& src, Mat<S, R, C>& dst) noexcept {
+  for (int i = 0; i < R * C; ++i) dst.a[i] = select(m, src.a[i], dst.a[i]);
 }
 template <class S>
 inline Quat<S> select_quat(const MaskOf<S>& m, const Quat<S>& a, const Quat<S>& b) noexcept {

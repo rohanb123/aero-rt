@@ -51,7 +51,7 @@ template <int W>
 struct alignas(detail::pack_align(W)) Pack {
   static_assert(W >= 1);
   static constexpr int width = W;
-  double v[W]{};
+  double v[W];  // uninitialized by default; `Pack{}` or `Pack(0.0)` for zeros
 
   constexpr Pack() noexcept = default;
   // Implicit broadcast so generic code can write `x * 0.5` or `S(1.0)`.

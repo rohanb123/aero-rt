@@ -120,8 +120,11 @@ struct LaneNormalRng {
   double cached[W]{};
   bool has_cached = false;
 
+  // Seeding any lane drops the shared Box-Muller cache, so a reused group starts exactly
+  // like a freshly constructed one (as NormalRng does on re-seeding).
   void seed_lane(int lane_i, const Xoshiro256pp& gen) noexcept {
     for (int k = 0; k < 4; ++k) s[k][lane_i] = gen.s[k];
+    has_cached = false;
   }
   void next_u64(std::uint64_t out[W]) noexcept {
     for (int i = 0; i < W; ++i) {

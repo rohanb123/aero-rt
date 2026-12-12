@@ -47,7 +47,7 @@ inline TrimResult trim_level(const PlantParams& P, double V0, double h0, double 
       res.converged = true;
       break;
     }
-    Mat3<double> J;
+    Mat3<double> J{};
     for (int j = 0; j < 3; ++j) {
       const double hstep = 1e-7;
       double zp[3] = {z[0], z[1], z[2]}, zm[3] = {z[0], z[1], z[2]};
