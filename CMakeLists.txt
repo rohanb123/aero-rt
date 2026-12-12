@@ -68,6 +68,9 @@ target_link_libraries(aero_mc_lib PUBLIC aero_session)
 add_executable(aero_mc src/mc_main.cpp)
 target_link_libraries(aero_mc PRIVATE aero_mc_lib aero_alloc_stub)
 
+add_executable(aero_bench src/bench_main.cpp)
+target_link_libraries(aero_bench PRIVATE aero_mc_lib ${AERO_ALLOC_OBJ})
+
 if(AERO_BUILD_TESTS)
   enable_testing()
   include(Catch2)

@@ -219,6 +219,25 @@ inline ResimReport resim_full(const LogData& d, const Config& cfg) {
   return r;
 }
 
+// Re-simulates the log and prints the controller references (not logged in frames),
+// one row per `decimate` ticks: tick,h_ref,psi_ref,V_ref. Used for trajectory plots.
+inline bool write_refs(const LogData& d, const Config& cfg, std::size_t decimate, std::FILE* out) {
+  if (!require_contiguous(d).ok) return false;
+  if (decimate == 0) decimate = 1;
+  const SimSetup s = make_setup(cfg, d.header.scenario_seed, d.header.scenario_id);
+  auto core = std::make_unique<SimCore<double>>();
+  start_core(*core, s);
+  StateHash hash;
+  hash.init(d.header.scenario_seed, d.header.scenario_id);
+  std::fprintf(out, "tick,h_ref,psi_ref,V_ref\n");
+  for (std::size_t i = 0; i < d.n_frames; ++i) {
+    (void)build_frame(*core, hash, static_cast<long>(i));
+    if (i % decimate == 0)
+      std::fprintf(out, "%zu,%.17g,%.17g,%.17g\n", i, core->ctrl().h_ref, core->ctrl().psi_ref, core->ctrl().V_ref);
+  }
+  return true;
+}
+
 // ---- A/B ---------------------------------------------------------------------------------
 struct AbSide {
   double pos_sq = 0, pos_max = 0, vel_sq = 0, vel_max = 0, att_sq = 0, att_max = 0;

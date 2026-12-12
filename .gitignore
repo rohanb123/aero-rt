@@ -8,3 +8,8 @@ __pycache__/
 
 # Private design spec, kept out of the repository
 TRD.md
+
+# Run outputs (the committed summaries live in results/ and bench/results/)
+/mc_out/
+/mc_ablation/
+results/*/mc_scenarios.csv

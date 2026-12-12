@@ -19,6 +19,10 @@ bool hook_active() noexcept;
 void arm() noexcept;
 // Stops counting on the calling thread and returns what was counted since arm().
 Counts disarm() noexcept;
+// Process-wide counting on every thread (benchmarks with worker pools). Turning it on
+// resets the counters. Costs one relaxed load per allocation while off.
+void count_process(bool on) noexcept;
+Counts process_counts() noexcept;
 
 }  // namespace aero::alloc
 

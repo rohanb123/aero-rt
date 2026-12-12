@@ -19,6 +19,7 @@ namespace {
                "  aero_replay ab <log> [--config FILE] [--override KEY=VALUE ...] [--variant-config FILE]\n"
                "              [--variant KEY=VALUE ...]\n"
                "  aero_replay csv <log> --fields tick,ekf,... [--decimate N]\n"
+               "  aero_replay refs <log> [--config FILE] [--override KEY=VALUE ...] [--decimate N]\n"
                "--config/--override give the configuration the log was recorded with (default: built-in).\n",
                msg, *msg ? "\n" : "");
   std::exit(2);
@@ -98,6 +99,13 @@ int main(int argc, char** argv) {
       }
       if (!r.note.empty()) std::printf("%s\n", r.note.c_str());
       std::fputs(aero::ab_text(r).c_str(), stdout);
+      return 0;
+    }
+    if (cmd == "refs") {
+      if (!aero::write_refs(d, load(config, ov), decimate, stdout)) {
+        std::fprintf(stderr, "aero_replay: log is not contiguous\n");
+        return 1;
+      }
       return 0;
     }
     if (cmd == "csv") {

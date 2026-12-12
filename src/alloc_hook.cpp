@@ -2,6 +2,7 @@
 // to malloc/free. Linked only into the test, aero_rt and aero_bench targets
 // (AERO_ALLOC_HOOK). Built with AERO_ALLOC_HOOK_ENABLED=0 it provides the arm/disarm API
 // without replacing anything.
+#include <atomic>
 #include <cstdlib>
 #include <new>
 
@@ -13,6 +14,9 @@ thread_local bool t_armed = false;
 thread_local std::uint64_t t_allocs = 0;
 thread_local std::uint64_t t_frees = 0;
 thread_local std::uint64_t t_bytes = 0;
+// Process-wide counting for benchmark runs that allocate on pool threads.
+std::atomic<bool> g_all{false};
+std::atomic<std::uint64_t> g_allocs{0}, g_frees{0}, g_bytes{0};
 }  // namespace
 
 namespace aero::alloc {
@@ -29,6 +33,20 @@ Counts disarm() noexcept {
   return Counts{t_allocs, t_frees, t_bytes};
 }
 
+void count_process(bool on) noexcept {
+  if (on) {
+    g_allocs.store(0, std::memory_order_relaxed);
+    g_frees.store(0, std::memory_order_relaxed);
+    g_bytes.store(0, std::memory_order_relaxed);
+  }
+  g_all.store(on, std::memory_order_relaxed);
+}
+
+Counts process_counts() noexcept {
+  return Counts{g_allocs.load(std::memory_order_relaxed), g_frees.load(std::memory_order_relaxed),
+                g_bytes.load(std::memory_order_relaxed)};
+}
+
 }  // namespace aero::alloc
 
 #if AERO_ALLOC_HOOK_ENABLED
@@ -40,9 +58,14 @@ inline void note_alloc(std::size_t n) noexcept {
     ++t_allocs;
     t_bytes += n;
   }
+  if (g_all.load(std::memory_order_relaxed)) {
+    g_allocs.fetch_add(1, std::memory_order_relaxed);
+    g_bytes.fetch_add(n, std::memory_order_relaxed);
+  }
 }
 inline void note_free(void* p) noexcept {
   if (p && t_armed) ++t_frees;
+  if (p && g_all.load(std::memory_order_relaxed)) g_frees.fetch_add(1, std::memory_order_relaxed);
 }
 
 void* do_alloc(std::size_t n) {
