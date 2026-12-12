@@ -7,8 +7,11 @@ add_executable(aero_tests
 target_link_libraries(aero_tests PRIVATE aero_core aero_platform aero_mc_lib aero_session aero_alloc_hook
                                          Catch2::Catch2WithMain)
 target_compile_definitions(aero_tests PRIVATE AERO_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-# Catch2 tags become CTest labels, so `ctest -LE slow` skips tests tagged [slow].
-catch_discover_tests(aero_tests ADD_TAGS_AS_LABELS DISCOVERY_MODE PRE_TEST)
+# Tests tagged [slow] get the CTest label "slow", so `ctest -LE slow` runs the quick suite.
+# (Two discovery passes: ADD_TAGS_AS_LABELS does not attach labels in PRE_TEST mode.)
+catch_discover_tests(aero_tests TEST_SPEC "~[slow]" DISCOVERY_MODE PRE_TEST TEST_LIST aero_quick_tests)
+catch_discover_tests(aero_tests TEST_SPEC "[slow]" DISCOVERY_MODE PRE_TEST TEST_LIST aero_slow_tests
+                     PROPERTIES LABELS slow)
 
 # Python reader cross-check (skipped when python3 is absent).
 add_test(NAME python_reader

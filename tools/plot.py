@@ -34,7 +34,7 @@ plt.rcParams.update({
     "figure.dpi": 150, "savefig.dpi": 150, "font.size": 9, "axes.edgecolor": TEXT2, "axes.labelcolor": TEXT,
     "xtick.color": TEXT2, "ytick.color": TEXT2, "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6,
     "axes.spines.top": False, "axes.spines.right": False, "legend.frameon": False, "lines.linewidth": 1.6,
-    "axes.titlesize": 10, "axes.titleweight": "bold",
+    "axes.titlesize": 10, "axes.titleweight": "bold", "axes.axisbelow": True,
 })
 
 
@@ -203,11 +203,15 @@ def fig6(mcdir, out):
     rows = read_scen(mcdir)
     cohorts = sorted({r["cohort_name"] for r in rows}, key=lambda c: (c != "nominal", c))
     fig, ax = plt.subplots(figsize=(8, 4.4))
-    for i, c in enumerate(cohorts[:8]):
+    for i, c in enumerate(cohorts):
         v = np.sort(np.array([float(r["max_abs_e_h"]) for r in rows if r["cohort_name"] == c]))
         ccdf = 1.0 - np.arange(1, len(v) + 1) / len(v)
         keep = ccdf > 0
-        ax.step(v[keep], ccdf[keep], where="post", color=SERIES[i], label=f"{c} (n={len(v)})")
+        # Eight categorical hues; a ninth cohort is drawn in neutral gray, dashed, never a generated hue.
+        color, ls = (SERIES[i], "-") if i < len(SERIES) else (TEXT2, "--")
+        ax.step(v[keep], ccdf[keep], where="post", color=color, ls=ls, label=f"{c} (n={len(v)})")
+    ax.axvline(150, color=TEXT2, lw=0.8, ls=":")
+    ax.text(150, 0.5, " 150 m: control-loss\n termination", fontsize=7, color=TEXT2, va="center")
     ax.set_yscale("log")
     ax.set_xscale("log")
     ax.set_xlabel("max |altitude error| over the run (m)")

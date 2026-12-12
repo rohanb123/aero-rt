@@ -181,8 +181,13 @@ def mc_section(mc, S):
                      ",".join(h[:8] for h in hashes), f"{rss / 1024:.1f}", fmt(allocs.get(L))])
     lines += [table(["level", "threads", "wall s", "range", "scenarios/s", "sim s / wall s", "ticks/s/core", "vs L0",
                      "vs prev", "result_hash", "peak RSS MB", "heap allocs (1 thread)"], rows), ""]
-    lines.append("L0-L2 share one result hash (same dense algorithm); L3-L6 share another (structured "
-                 "propagation changes rounding only). Hashes are identical across thread counts.")
+    dense = {r["result_hash"] for c in mc["ladder"] if c["level"] <= 2 for r in c["reps"]}
+    struct = {r["result_hash"] for c in mc["ladder"] if c["level"] >= 3 for r in c["reps"]}
+    S["mc"]["hash_dense_levels"] = sorted(dense)
+    S["mc"]["hash_structured_levels"] = sorted(struct)
+    lines.append(f"Result hashes over every repetition and thread count: L0-L2 {len(dense)} distinct "
+                 f"({', '.join(sorted(dense))}), L3-L6 {len(struct)} distinct ({', '.join(sorted(struct))}). "
+                 "L0-L2 run the same dense algorithm; L3-L6 use structured propagation, which changes rounding only.")
     lines.append("")
     rows = []
     base = None
@@ -269,8 +274,8 @@ def ablation_tables(d):
              f"{fmt(p['delta_p99_max_abs_e_h']['est'])} [{fmt(p['delta_p99_max_abs_e_h']['lo'])}, "
              f"{fmt(p['delta_p99_max_abs_e_h']['hi'])}]"] for p in ab.get("pairs", [])]
     if rows:
-        out += ["Paired comparisons (exact McNemar on discordant scenarios; paired bootstrap 95% CI for the p99 difference, "
-                "first minus second):", "",
+        out += ["Paired comparisons (exact McNemar on discordant scenarios; paired bootstrap 95% CI for the p99 difference, second minus first"
+                "):", "",
                 table(["comparison", "fail only in first", "fail only in second", "McNemar p", "delta p99 max_abs_e_h (m)"], rows), ""]
     return out
 
@@ -278,11 +283,11 @@ def ablation_tables(d):
 def inline(readme, name, text):
     with open(readme) as f:
         s = f.read()
-    pat = re.compile(rf"(<!-- BEGIN:{name} -->\n).*?(\n<!-- END:{name} -->)", re.S)
+    pat = re.compile(rf"(<!-- BEGIN:{name} -->).*?(<!-- END:{name} -->)", re.S)
     if not pat.search(s):
         print(f"README has no {name} markers; skipped", file=sys.stderr)
         return
-    s = pat.sub(lambda m: m.group(1) + text.strip() + m.group(2), s)
+    s = pat.sub(lambda m: m.group(1) + "\n" + text.strip() + "\n" + m.group(2), s)
     with open(readme, "w") as f:
         f.write(s)
 
@@ -399,15 +404,19 @@ def write_resume_notes(path, S, stats, abl, R, mcdir, abldir):
               "  - perf counters (IPC, cache misses): unavailable on this machine; omit that clause.", ""]
     if stats:
         o = stats["overall"]
-        q = o["quantiles"]["max_abs_e_h"]["p99_9"]
+        q = stats["cohorts"]["nominal"]["quantiles"]["max_abs_e_h"]["p99"]
+        q95 = o["quantiles"]["max_abs_e_h"]["p95"]
         e = stats["ekf_consistency_nominal"]
         L += ["## Estimation and statistics", "",
               f"- \"Implemented a 17-state error-state EKF with Mahalanobis gating; across {stats['scenarios']:,} randomized "
-              f"scenarios (Dryden turbulence, shear, sensor and actuator faults) the p99.9 of max altitude error was "
-              f"{fmt(q['value'])} m (95% CI [{fmt(q['ci_lo'])}, {q['ci_hi'] if isinstance(q['ci_hi'], str) else fmt(q['ci_hi'])}]), "
-              f"failure rate across scenarios {o['failure_rate']['est'] * 100:.2f}% (Wilson CI "
-              f"[{o['failure_rate']['lo'] * 100:.2f}%, {o['failure_rate']['hi'] * 100:.2f}%]).\"",
-              f"  - Source: `{mcdir}/mc_summary.json` overall.quantiles.max_abs_e_h.p99_9, overall.failure_rate.",
+              f"scenarios (Dryden turbulence, shear, sensor and actuator faults) the failure rate was "
+              f"{o['failure_rate']['est'] * 100:.2f}% (Wilson 95% CI [{o['failure_rate']['lo'] * 100:.2f}%, "
+              f"{o['failure_rate']['hi'] * 100:.2f}%]), with {stats['cohorts']['nominal']['failures']} failures in the {stats['cohorts']['nominal']['n']:,}-scenario "
+              f"nominal cohort; nominal p99 of max altitude error {fmt(q['value'])} m (95% CI [{fmt(q['ci_lo'])}, {fmt(q['ci_hi'])}]).\"",
+              f"  - Sources: `{mcdir}/mc_summary.json` overall.failure_rate, cohorts.nominal.failures, "
+              "cohorts.nominal.quantiles.max_abs_e_h.p99.",
+              f"  - All-scenario p95 of max altitude error: {fmt(q95['value'])} m. Do not quote the all-scenario p99/p99.9: "
+              "they sit at the 150 m control-loss termination threshold, so they measure the failure definition, not tracking.",
               f"- \"Validated estimator consistency with NEES/NIS tests (mean NEES {fmt(e['mean_nees']['est'])} vs expected 9, "
               f"nominal cohort n = {e['n']}).\"",
               f"  - Source: `{mcdir}/mc_summary.json` ekf_consistency_nominal.mean_nees.", ""]

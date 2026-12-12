@@ -43,7 +43,7 @@ latest=$(ls -d bench/results/*/ 2>/dev/null | tail -1)
 check "benchmark results present ($latest)" test -n "$latest" -a -f "${latest}rt.json" -a -f "${latest}ring.json" -a -f "${latest}mc.json"
 check "perf results or recorded reason" test -f "${latest}perf.json"
 check "Monte Carlo summary (10k) present" python3 -c "import json; d=json.load(open('results/mc_out/mc_summary.json')); assert d['scenarios']>=10000"
-check "gate ablation present" python3 -c "import json; d=json.load(open('results/mc_ablation/mc_summary.json')); assert len(d['arms'])>=2"
+check "gate ablation present" python3 -c "import json; d=json.load(open('results/mc_ablation/mc_summary.json')); assert len(d['ablation']['arms'])>=2"
 
 step "9-12. docs and hygiene"
 for i in 1 2 3 4 5 6 7 8 9; do check "figure $i" sh -c "ls docs/figures/fig${i}_*.png >/dev/null"; done
