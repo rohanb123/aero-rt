@@ -25,6 +25,8 @@ Status sleep_until_deadline(std::int64_t deadline_ns) noexcept;
 
 Status pin_current_thread(int cpu) noexcept;
 Status set_fifo_priority(int prio) noexcept;
+// mlockall(MCL_CURRENT): call after every hot-path buffer exists. MCL_FUTURE is not used:
+// under a small RLIMIT_MEMLOCK it turns later allocations into failures.
 Status lock_memory() noexcept;
 // Touch every page in [p, p + bytes) with a write.
 void prefault(void* p, std::size_t bytes) noexcept;

@@ -97,7 +97,7 @@ Status set_fifo_priority(int prio) noexcept {
 
 Status lock_memory() noexcept {
 #if defined(__linux__)
-  if (mlockall(MCL_CURRENT | MCL_FUTURE) == 0) return Status::Ok;
+  if (mlockall(MCL_CURRENT) == 0) return Status::Ok;
   return (errno == EPERM || errno == ENOMEM) ? Status::Denied : Status::Error;
 #else
   return Status::Unavailable;

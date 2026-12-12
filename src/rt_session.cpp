@@ -93,6 +93,7 @@ struct PlatformFacts {
   int pinned_cpu = -1;
   bool fifo = false, mlock = false, ftz = false;
   double timer_overhead_ns = 0;
+  double resolution_ns = 0;
 };
 
 std::string platform_json(const PlatformFacts& pf) {
@@ -125,6 +126,7 @@ std::string platform_json(const PlatformFacts& pf) {
     << ",\"sched_fifo_granted\":" << (pf.fifo ? "true" : "false")
     << ",\"mlock_granted\":" << (pf.mlock ? "true" : "false") << ",\"ftz\":" << (pf.ftz ? "true" : "false")
     << ",\"tsc_invariant\":" << (tsc_inv ? "true" : "false") << ",\"timer_overhead_ns\":" << pf.timer_overhead_ns
+    << ",\"fast_clock_resolution_ns\":" << pf.resolution_ns
     << ",\"build_id\":\"" << json_escape(AERO_BUILD_ID) << "\"}";
   return j.str();
 }
@@ -147,7 +149,7 @@ void hist_line(std::FILE* out, const char* name, const LatHist& h) {
 
 template <class Ring>
 void run_with_ring(const SessionOptions& o, SimCore<double>& core, const SimSetup&, const FileHeader& hdr,
-                   const platform::FastClock& clk, RtLoopOptions& lo, SessionResult& r) {
+                   const platform::FastClock& clk, RtLoopOptions& lo, SessionResult& r, bool& mlock_ok) {
   auto ring = o.no_log && o.udp_target.empty() ? nullptr : std::make_unique<Ring>();
   UdpSink udp;
   if (!o.udp_target.empty()) {
@@ -159,6 +161,11 @@ void run_with_ring(const SessionOptions& o, SimCore<double>& core, const SimSetu
     platform::prefault(const_cast<TickFrame*>(ring->debug_slots()), sizeof(TickFrame) * Ring::capacity);
     writer = std::make_unique<LogWriter<Ring>>(*ring, o.no_log ? std::string{} : o.log_path, hdr,
                                                o.udp_target.empty() ? nullptr : &udp, o.writer_cpu);
+  }
+  // Every buffer the loop touches now exists: lock what is resident.
+  if (o.mlock) {
+    mlock_ok = platform::lock_memory() == platform::Status::Ok;
+    if (!mlock_ok && !o.quiet) std::fprintf(stderr, "warning: mlockall failed (RLIMIT_MEMLOCK?); continuing\n");
   }
   // Settle, then fix tick 0's deadline a little in the future.
   if (o.settle_ms > 0)
@@ -202,7 +209,6 @@ int run_session(const SessionOptions& o, SessionResult& r, std::FILE* out) {
 
   // 2. Platform: memory lock, affinity, priority, FTZ, clock calibration.
   PlatformFacts pf;
-  if (o.mlock) pf.mlock = platform::lock_memory() == platform::Status::Ok;
   if (o.pin_cpu >= 0) {
     const auto st = platform::pin_current_thread(o.pin_cpu);
     if (st == platform::Status::Ok)
@@ -218,6 +224,7 @@ int run_session(const SessionOptions& o, SessionResult& r, std::FILE* out) {
   if (o.ftz) pf.ftz = platform::enable_ftz_daz() == platform::Status::Ok;
   const platform::FastClock clk = platform::FastClock::calibrate();
   pf.timer_overhead_ns = platform::timer_overhead_ns(clk);
+  pf.resolution_ns = clk.ns_per_tick;
   r.timer_overhead_ns = pf.timer_overhead_ns;
 
   RtLoopOptions lo;
@@ -229,9 +236,9 @@ int run_session(const SessionOptions& o, SessionResult& r, std::FILE* out) {
 
   // 3. Writer thread, hot loop, footer.
   if (o.lossless)
-    run_with_ring<TelemetryRingLossless>(o, *core, s, hdr, clk, lo, r);
+    run_with_ring<TelemetryRingLossless>(o, *core, s, hdr, clk, lo, r, pf.mlock);
   else
-    run_with_ring<TelemetryRing>(o, *core, s, hdr, clk, lo, r);
+    run_with_ring<TelemetryRing>(o, *core, s, hdr, clk, lo, r, pf.mlock);
   r.clock_drift_ppm = clk.drift_ppm();
   r.scenario = metrics_result(core->metrics(), 0);
   r.platform_json = platform_json(pf);
