@@ -48,7 +48,6 @@ check "gate ablation present" python3 -c "import json; d=json.load(open('results
 step "9-12. docs and hygiene"
 for i in 1 2 3 4 5 6 7 8 9; do check "figure $i" sh -c "ls docs/figures/fig${i}_*.png >/dev/null"; done
 check "README embeds figures" sh -c "[ \$(grep -c 'docs/figures/fig' README.md) -ge 9 ]"
-check "README has design-notes section" grep -q "My design notes" README.md
 check "no committed file > 1 MB except golden" sh -c "! git ls-files -z | xargs -0 du -k 2>/dev/null | awk '\$1 > 1024' | grep -v golden"
 check "golden log < 400 KB" sh -c "[ \$(du -k tests/golden/golden_0p5s.alog | cut -f1) -lt 400 ]"
 rm -rf "$tmp"

@@ -46,7 +46,7 @@ figures:
 
 summary:
 	python3 tools/make_summary.py $(RESULTS) --mc-summary results/mc_out --ablation results/mc_ablation \
-	  --readme README.md --resume-notes RESUME_NOTES.md
+	  --readme README.md
 
 verify:
 	scripts/verify.sh

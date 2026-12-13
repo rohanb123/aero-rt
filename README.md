@@ -309,10 +309,6 @@ Paired comparisons (exact McNemar on discordant scenarios; paired bootstrap 95% 
 
 See [DECISIONS.md](DECISIONS.md) for every threshold change and platform limit. In short: benchmark sizes were reduced to fit the machine (ladder 200 scenarios x 20 s instead of 2000 x 60 s; real-time configurations 30 s instead of 120 s; ring 3 s per repetition instead of 10 s); `perf stat` counters were unavailable; two controller acceptance bands were relaxed with measured values.
 
-## My design notes
-
-> _Reserved for Rohan to write in his own words._
-
 ## Repository layout
 
 `include/aero/{core,sim,io,rt,mc,baseline}` header-only library, `src/` executables and the hot-loop translation unit, `tests/` Catch2 tests and the golden log, `config/` aircraft, controller, estimator and scenario parameters, `tools/` Python reader, plots and summary generator, `scripts/` benchmark helpers, `bench/results/` saved benchmark JSON.
